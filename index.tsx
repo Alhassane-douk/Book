@@ -6,7 +6,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
-import { setElementInnerHtml } from 'safevalues/dom';
 
 // --- TYPE DEFINITIONS ---
 interface Page {
@@ -55,15 +54,20 @@ function init() {
   }
   ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
-  // Load from localStorage or create new
+  // Load from localStorage
   const savedBook = localStorage.getItem('scientificBook');
   if (savedBook) {
-    book = JSON.parse(savedBook);
-    if (book.chapters.length > 0 && book.chapters[0].pages.length > 0) {
-      activePageId = book.chapters[0].pages[0].id;
+    try {
+      book = JSON.parse(savedBook);
+    } catch (e) {
+      console.error("Failed to parse book from localStorage", e);
+      // book remains { chapters: [] }
     }
-  } else {
-    // Start with a default chapter and page
+  }
+
+  // If no chapters exist, create a default starting book.
+  // This handles first-time load and corrupted/empty saved data.
+  if (!book.chapters || book.chapters.length === 0) {
     const newChapterId = `chapter-${Date.now()}`;
     const newPageId = `page-${Date.now()}`;
     book = {
@@ -74,6 +78,9 @@ function init() {
       }]
     };
     activePageId = newPageId;
+  } else if (!activePageId) {
+    // If there are chapters but no active page, select the first one.
+    activePageId = book.chapters[0]?.pages[0]?.id || null;
   }
 
   setupEventListeners();
@@ -112,9 +119,7 @@ function renderToc() {
       </div>
     `;
   });
-  setElementInnerHtml(tocList, {
-    toString: () => tocHtml
-  });
+  tocList.innerHTML = tocHtml;
 }
 
 function renderEditor() {
@@ -122,14 +127,14 @@ function renderEditor() {
   if (page) {
     pageTitleInput.value = page.title;
     if (editor.innerHTML !== page.content) {
-       setElementInnerHtml(editor, { toString: () => page.content });
+       editor.innerHTML = page.content;
     }
     const lang = languageSelect.value;
     editor.className = lang === 'Arabic' ? 'rtl' : '';
     editor.setAttribute('data-placeholder', 'Start writing or generate content...');
   } else {
     pageTitleInput.value = '';
-    setElementInnerHtml(editor, { toString: () => '' });
+    editor.innerHTML = '';
     editor.setAttribute('data-placeholder', 'Select a page or create a new one to start.');
   }
 }
