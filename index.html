@@ -69,42 +69,51 @@
           </select>
           <label for="color-picker" class="toolbar-label" title="Text Color">
             <i class="fa-solid fa-palette"></i>
-            <input type="color" id="color-picker" class="toolbar-color-picker" data-command="foreColor" />
+            <input
+              type="color"
+              id="color-picker"
+              class="toolbar-color-picker"
+              data-command="foreColor"
+            />
           </label>
         </div>
         <div id="editor-container">
-          <div id="editor" contenteditable="true" spellcheck="true"></div>
-          <div id="page-title-container">
+           <div id="page-title-container">
              <input type="text" id="page-title-input" placeholder="Page Title" />
           </div>
+          <div id="editor" contenteditable="true" spellcheck="true"></div>
         </div>
       </section>
     </main>
-    
-    <div id="generator-modal" class="modal-overlay" style="display: none;">
+
+    <div id="generator-modal" class="modal-overlay" style="display: none">
+      <div class="modal-content">
+        <button class="modal-close-btn" id="modal-close-btn">&times;</button>
+        <h2><i class="fa-solid fa-lightbulb"></i> Inspire the AI</h2>
+        <p>Enter your ideas or a prompt, and the AI will help you write.</p>
+        <textarea
+          id="prompt-textarea"
+          placeholder="e.g., 'Explain the theory of relativity in simple terms'"
+        ></textarea>
+        <button id="modal-generate-btn" class="primary-action">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Generate
+        </button>
+        <div id="loading-indicator" style="display: none">
+          <div class="spinner"></div>
+          <span>Generating...</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="pdf-export-modal" class="modal-overlay" style="display: none">
         <div class="modal-content">
-            <button class="modal-close-btn" id="modal-close-btn">&times;</button>
-            <h2><i class="fa-solid fa-lightbulb"></i> Inspire the AI</h2>
-            <p>Enter your ideas or a prompt, and the AI will help you write.</p>
-            <textarea id="prompt-textarea" placeholder="e.g., 'Explain the theory of relativity in simple terms'"></textarea>
-            <button id="modal-generate-btn" class="primary-action">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> Generate
-            </button>
-             <div id="loading-indicator" style="display: none;">
-                <i class="fa-solid fa-spinner fa-spin"></i> Generating...
+            <div id="pdf-loading-indicator">
+                <div class="spinner"></div>
+                <span>Exporting PDF... This may take a moment.</span>
             </div>
         </div>
     </div>
 
-    <script
-      src="https://kit.fontawesome.com/a076d05399.js"
-      crossorigin="anonymous"
-    ></script>
-     <script
-      src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"
-      integrity="sha512-fD9DI5bZwQxOi7MhYWnnNPlvXdp/2Pj3XSTRrFs5FQa4mizyGL7H-7ZAk7wcTTvmbCZqDsMWguCTwK8Nzoo"
-      crossorigin="anonymous"
-    ></script>
     <script type="module" src="/index.tsx"></script>
   </body>
 </html>

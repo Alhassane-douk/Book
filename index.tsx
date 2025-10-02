@@ -26,7 +26,7 @@ interface Book {
 }
 
 // --- DOM ELEMENT GETTERS ---
-const getElement = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const getElement = <T extends HTMLElement>(id:string) => document.getElementById(id) as T;
 const tocList = getElement('toc-list');
 const editor = getElement('editor');
 const pageTitleInput = getElement<HTMLInputElement>('page-title-input');
@@ -36,11 +36,11 @@ const downloadPdfBtn = getElement('download-pdf-btn');
 const addChapterBtn = getElement('add-chapter-btn');
 const generatorModal = getElement('generator-modal');
 const modalCloseBtn = getElement('modal-close-btn');
-// FIX: Cast modalGenerateBtn to HTMLButtonElement to access the 'disabled' property.
 const modalGenerateBtn = getElement<HTMLButtonElement>('modal-generate-btn');
 const promptTextarea = getElement<HTMLTextAreaElement>('prompt-textarea');
 const loadingIndicator = getElement('loading-indicator');
 const editorToolbar = getElement('editor-toolbar');
+const pdfExportModal = getElement('pdf-export-modal');
 
 // --- STATE MANAGEMENT ---
 let book: Book = { chapters: [] };
@@ -49,13 +49,19 @@ let ai: GoogleGenAI;
 
 // --- INITIALIZATION ---
 function init() {
-  if (!process.env.API_KEY) {
-    editor.textContent = "Error: API_KEY environment variable not set.";
-    return;
+  if (process.env.API_KEY) {
+    try {
+      ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    } catch (error) {
+      console.error("Failed to initialize GoogleGenAI:", error);
+      editor.textContent = "Error: Failed to initialize the AI component. A valid API key is required. Please check the console for details.";
+      generateBtn.disabled = true;
+    }
+  } else {
+    editor.textContent = "Error: API_KEY environment variable not set. AI features are disabled.";
+    generateBtn.disabled = true;
   }
-  ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
-  // Load from localStorage or create new
   const savedBook = localStorage.getItem('scientificBook');
   if (savedBook) {
     book = JSON.parse(savedBook);
@@ -63,7 +69,6 @@ function init() {
       activePageId = book.chapters[0].pages[0].id;
     }
   } else {
-    // Start with a default chapter and page
     const newChapterId = `chapter-${Date.now()}`;
     const newPageId = `page-${Date.now()}`;
     book = {
@@ -89,13 +94,14 @@ function render() {
 
 function renderToc() {
   let tocHtml = '';
-  book.chapters.forEach((chapter, chapterIndex) => {
+  book.chapters.forEach((chapter) => {
     tocHtml += `
       <div class="chapter-item" data-chapter-id="${chapter.id}">
         <div class="chapter-header">
           <span class="chapter-title" contenteditable="true" data-chapter-id="${chapter.id}">${chapter.title}</span>
           <div class="chapter-controls">
             <button class="add-page-btn" title="Add Page" data-chapter-id="${chapter.id}"><i class="fa-solid fa-file-circle-plus"></i></button>
+            <button class="regenerate-chapter-btn" title="Regenerate Chapter" data-chapter-id="${chapter.id}"><i class="fa-solid fa-arrows-rotate"></i></button>
             <button class="delete-chapter-btn" title="Delete Chapter" data-chapter-id="${chapter.id}"><i class="fa-solid fa-trash"></i></button>
           </div>
         </div>
@@ -164,14 +170,13 @@ function saveBook() {
 
 // --- EVENT LISTENERS ---
 function setupEventListeners() {
-  // TOC Clicks
   tocList.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
-    // FIX: Cast return values of closest() to specific element types to access the 'dataset' property.
     const pageItem = target.closest<HTMLElement>('.page-item');
     const addPageBtn = target.closest<HTMLButtonElement>('.add-page-btn');
     const deletePageBtn = target.closest<HTMLButtonElement>('.delete-page-btn');
     const deleteChapterBtn = target.closest<HTMLButtonElement>('.delete-chapter-btn');
+    const regenerateChapterBtn = target.closest<HTMLButtonElement>('.regenerate-chapter-btn');
 
     if (pageItem) {
       activePageId = pageItem.dataset.pageId!;
@@ -184,7 +189,6 @@ function setupEventListeners() {
         chapter.pages.push({ id: newPageId, title: 'New Page', content: '' });
         activePageId = newPageId;
         render();
-        // Scroll the new page into view for better UX
         const newPageElement = tocList.querySelector(`.page-item.active`);
         if (newPageElement) {
             newPageElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -209,6 +213,9 @@ function setupEventListeners() {
             }
             render();
         }
+    } else if (regenerateChapterBtn) {
+        const chapterId = regenerateChapterBtn.dataset.chapterId!;
+        handleRegenerateChapter(chapterId);
     }
   });
 
@@ -224,7 +231,6 @@ function setupEventListeners() {
     }
   }, true);
 
-  // Editor changes
   editor.addEventListener('input', () => {
     const page = findPage(activePageId);
     if (page) {
@@ -238,14 +244,12 @@ function setupEventListeners() {
     if (page) {
       page.title = pageTitleInput.value;
       saveBook();
-      renderToc(); // To update title in TOC
+      renderToc();
     }
   });
 
-  // Language select
   languageSelect.addEventListener('change', renderEditor);
 
-  // Global buttons
   addChapterBtn.addEventListener('click', () => {
     const newChapterId = `chapter-${Date.now()}`;
     const newPageId = `page-${Date.now()}`;
@@ -258,24 +262,28 @@ function setupEventListeners() {
     activePageId = newPageId;
     render();
 
-    // Scroll the new chapter's page into view for better UX
     const newPageElement = tocList.querySelector(`.page-item.active`);
     if (newPageElement) {
         newPageElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   });
 
-  generateBtn.addEventListener('click', () => generatorModal.style.display = 'flex');
+  generateBtn.addEventListener('click', () => {
+    const page = findPage(activePageId);
+    if (!page) {
+      alert("Please select a page to generate content for.");
+      return;
+    }
+    promptTextarea.value = '';
+    generatorModal.style.display = 'flex';
+  });
   downloadPdfBtn.addEventListener('click', downloadAsPdf);
 
-  // Modal
   modalCloseBtn.addEventListener('click', () => generatorModal.style.display = 'none');
-  modalGenerateBtn.addEventListener('click', handleGenerate);
+  modalGenerateBtn.addEventListener('click', () => handleGenerate(activePageId));
 
-  // Toolbar
   editorToolbar.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
-    // FIX: Cast return value of closest() to HTMLButtonElement to access the 'dataset' property.
     const button = target.closest<HTMLButtonElement>('.toolbar-btn');
     if (button) {
       const command = button.dataset.command!;
@@ -283,13 +291,14 @@ function setupEventListeners() {
       editor.focus();
     }
   });
+
    editorToolbar.addEventListener('change', (e) => {
     const target = e.target as HTMLSelectElement | HTMLInputElement;
     const command = target.dataset.command!;
     if (command) {
         document.execCommand(command, false, target.value);
         editor.focus();
-        if (target.type === 'color') { // Reset color picker value to black
+        if (target.type === 'color') {
           target.value = '#000000';
         }
     }
@@ -297,122 +306,147 @@ function setupEventListeners() {
 }
 
 // --- CORE FUNCTIONALITY ---
-async function handleGenerate() {
-  const page = findPage(activePageId);
+async function handleGenerate(pageId: string | null, prompt?: string) {
+  const page = findPage(pageId);
   if (!page) {
     alert("Please select a page to generate content for.");
     return;
   }
 
-  const userPrompt = promptTextarea.value;
+  const userPrompt = prompt || promptTextarea.value;
   if (!userPrompt.trim()) {
     alert("Please enter a prompt.");
     return;
   }
 
-  loadingIndicator.style.display = 'block';
+  loadingIndicator.style.display = 'flex';
   modalGenerateBtn.disabled = true;
 
   try {
-    const fullPrompt = `You are a scientific writer. Write a section for a book about "${userPrompt}". The chapter is "${findParentChapter(activePageId!)?.title}" and the page is "${page.title}". Write in ${languageSelect.value}. Format the response in HTML.`;
+    const fullPrompt = `You are a scientific writer. Write a section for a book about "${userPrompt}". The chapter is "${findParentChapter(pageId!)?.title}" and the page is "${page.title}". Write in ${languageSelect.value}. Format the response in HTML.`;
 
     const responseStream = await ai.models.generateContentStream({
       model: 'gemini-2.5-flash',
       contents: fullPrompt,
     });
     
-    // Clear placeholder before streaming
-    if (editor.textContent === '') {
-        editor.innerHTML = '';
-    }
-    
-    // Create a temporary element to hold the streamed content
-    const streamContainer = document.createElement('span');
-    editor.appendChild(streamContainer);
-
+    let fullResponse = '';
     for await (const chunk of responseStream) {
       const chunkText = chunk.text;
-      streamContainer.innerHTML += chunkText.replace(/\n/g, '<br>');
+      fullResponse += chunkText.replace(/\n/g, '<br>');
     }
     
-    // Once streaming is done, merge the content
-    page.content = editor.innerHTML;
+    page.content = fullResponse;
+    if (page.id === activePageId) {
+        renderEditor();
+    }
     saveBook();
-    renderEditor();
 
   } catch (error) {
     console.error("Error generating content:", error);
-    editor.innerHTML += `<p style="color: red;">Error: Could not generate content. See console for details.</p>`;
+    if (page.id === activePageId) {
+      editor.innerHTML += `<p style="color: red;">Error: Could not generate content. See console for details.</p>`;
+    }
   } finally {
-    loadingIndicator.style.display = 'none';
-    modalGenerateBtn.disabled = false;
-    generatorModal.style.display = 'none';
-    promptTextarea.value = '';
+    if (page.id === activePageId) {
+      loadingIndicator.style.display = 'none';
+      modalGenerateBtn.disabled = false;
+      generatorModal.style.display = 'none';
+      promptTextarea.value = '';
+    }
   }
 }
+
+async function handleRegenerateChapter(chapterId: string) {
+    const chapter = findChapter(chapterId);
+    if (!chapter) return;
+
+    const userPrompt = prompt("Enter a prompt to regenerate the entire chapter. Each page will be regenerated based on this prompt and its title.");
+    if (!userPrompt || !userPrompt.trim()) {
+        alert("A prompt is required to regenerate the chapter.");
+        return;
+    }
+    
+    if (!confirm(`Are you sure you want to regenerate all pages in "${chapter.title}"? This action cannot be undone.`)) {
+        return;
+    }
+
+    pdfExportModal.style.display = 'flex'; // Re-use the PDF modal for loading state
+
+    try {
+        for (const page of chapter.pages) {
+            // We pass the page id and the user prompt to the modified handleGenerate function
+            await handleGenerate(page.id, `${userPrompt} for the page titled "${page.title}"`);
+        }
+        alert(`Chapter "${chapter.title}" has been regenerated successfully.`);
+    } catch (error) {
+        console.error("Error regenerating chapter:", error);
+        alert("An error occurred while regenerating the chapter. See console for details.");
+    } finally {
+        pdfExportModal.style.display = 'none';
+        render(); // Re-render everything to show the new content
+    }
+}
+
 
 async function downloadAsPdf() {
-  const doc = new jsPDF({
-    orientation: 'p',
-    unit: 'px',
-    format: 'a4',
-  });
+  pdfExportModal.style.display = 'flex';
+  await new Promise(resolve => setTimeout(resolve, 50));
 
-  const pdfWidth = doc.internal.pageSize.getWidth();
-  const pdfHeight = doc.internal.pageSize.getHeight();
-  
-  const tempContainer = document.createElement('div');
-  tempContainer.style.position = 'absolute';
-  tempContainer.style.left = '-9999px';
-  tempContainer.style.width = `${pdfWidth - 40}px`; // with padding
-  tempContainer.style.color = 'black'; // for better canvas rendering
-  tempContainer.style.background = 'white';
-  document.body.appendChild(tempContainer);
+  try {
+    const doc = new jsPDF({
+      orientation: 'p',
+      unit: 'pt',
+      format: 'a4',
+    });
 
-  for (let i = 0; i < book.chapters.length; i++) {
-    const chapter = book.chapters[i];
-    
-    // Add Chapter Title page
-    tempContainer.innerHTML = `<h1 style="text-align: center; padding-top: 40%; font-family: 'Times New Roman', serif;">${chapter.title}</h1>`;
-    const chapterCanvas = await html2canvas(tempContainer, { scale: 2 });
-    const chapterImgData = chapterCanvas.toDataURL('image/png');
-    if (i > 0) {
-      doc.addPage();
-    }
-    doc.addImage(chapterImgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+    const source = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <style>
+          @import url('https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700&family=Roboto:wght@400;500;700&display=swap');
+          body { font-family: 'Merriweather', serif; color: #333; }
+          h1, h2, h3 { font-family: 'Roboto', sans-serif; }
+          h1.chapter-title { text-align: center; font-size: 24pt; margin-top: 40%; }
+          .page-break { page-break-before: always; }
+          .page-content { padding: 40pt; }
+          .page-title { font-size: 20pt; }
+        </style>
+      </head>
+      <body>
+        ${book.chapters.map(chapter => `
+          <h1 class="chapter-title">${chapter.title}</h1>
+          ${chapter.pages.map(page => `
+            <div class="page-break"></div>
+            <div class="page-content">
+              <h2 class="page-title">${page.title}</h2>
+              <hr>
+              ${page.content}
+            </div>
+          `).join('')}
+        `).join('<div class="page-break"></div>')}
+      </body>
+      </html>
+    `;
 
-    for (const page of chapter.pages) {
-      doc.addPage();
-      tempContainer.innerHTML = `
-        <div style="padding: 20px; font-family: 'Times New Roman', serif;">
-          <h2 style="font-family: 'Times New Roman', serif;">${page.title}</h2>
-          <hr/>
-          ${page.content}
-        </div>
-      `;
-      const pageCanvas = await html2canvas(tempContainer, { scale: 2 });
-      const pageImgData = pageCanvas.toDataURL('image/png');
-      const imgHeight = (pageCanvas.height * pdfWidth) / pageCanvas.width;
-      
-      let heightLeft = imgHeight;
-      let position = 0;
+    await doc.html(source, {
+        callback: function(doc) {
+            doc.save('scientific_book.pdf');
+        },
+        x: 0,
+        y: 0,
+        width: 595,
+        windowWidth: 800
+    });
 
-      doc.addImage(pageImgData, 'PNG', 0, position, pdfWidth, imgHeight);
-      heightLeft -= pdfHeight;
-
-      while (heightLeft > 0) {
-        position -= pdfHeight;
-        doc.addPage();
-        doc.addImage(pageImgData, 'PNG', 0, position, pdfWidth, imgHeight);
-        heightLeft -= pdfHeight;
-      }
-    }
+  } catch (error) {
+    console.error("Error exporting PDF:", error);
+    alert("There was an error exporting the PDF. See console for details.");
+  } finally {
+    pdfExportModal.style.display = 'none';
   }
-
-  document.body.removeChild(tempContainer);
-  doc.save('scientific_book.pdf');
 }
-
 
 // --- START THE APP ---
 init();
